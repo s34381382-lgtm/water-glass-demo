@@ -820,7 +820,7 @@ alloc();
 const $dbg = document.getElementById('dbg'); if (DEBUG) $dbg.hidden = false;
 let t0 = performance.now(), last = t0, acc = 0, frames = 0, ftAvg = 16, tSim = 0;
 function frame(now){
-  if(['still','film','lite'].includes(window.waterState.mode)) return;
+  if(['still','optic','film','lite'].includes(window.waterState.mode)) return;
   if(document.hidden || (window.waterState.paused && window.waterState.frames>0) || (low && now-last < 31)){requestAnimationFrame(frame);return;}
   const late=now-last;
   const dt = Math.min(0.05, (now-last)/1000); last = now;
