@@ -569,7 +569,7 @@ void main(){
   c = pow(c, vec3(1.0/2.2));
   float g = hash(gl_FragCoord.xy + fract(uTime*7.13)*917.0) - 0.5;
   c += g * 0.018 * (1.0 - c*0.6);
-  o = vec4(c, 1);
+  float skyY = dot(c,vec3(0.2126,0.7152,0.0722)); float hi=clamp((skyY-165.0/255.0)/(90.0/255.0),0.0,1.0); c-=vec3((28.0/255.0)*hi*hi); o = vec4(c, 1);
 }`, 'final');
 
 
@@ -820,7 +820,7 @@ alloc();
 const $dbg = document.getElementById('dbg'); if (DEBUG) $dbg.hidden = false;
 let t0 = performance.now(), last = t0, acc = 0, frames = 0, ftAvg = 16, tSim = 0;
 function frame(now){
-  if(window.waterState.mode==='lite') return;
+  if(['still','film','lite'].includes(window.waterState.mode)) return;
   if(document.hidden || (window.waterState.paused && window.waterState.frames>0) || (low && now-last < 31)){requestAnimationFrame(frame);return;}
   const late=now-last;
   const dt = Math.min(0.05, (now-last)/1000); last = now;

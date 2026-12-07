@@ -1,7 +1,39 @@
 'use strict';
-(()=>{const $=s=>document.getElementById(s), root=document.documentElement, S=window.waterState={mode:'loading',frames:0,stalls:0,drops:0,paused:matchMedia('(prefers-reduced-motion: reduce)').matches},a=$('assembly');let pure=false,task=0;
-function scrollFrame(){task=0;let n=Math.max(0,Math.min(1,scrollY/Math.max(1,root.scrollHeight-innerHeight))),u=n*n*(3-2*n);a.style.setProperty('--open',(1-u).toFixed(5));a.style.setProperty('--tilt',(1-u).toFixed(5));$('progress').value=n*100;$('instruction').textContent=n>.97?'Листай вверх, чтобы раскрыть слои':'Листай вниз, чтобы собрать слои';}
-function onScroll(){if(!task)task=requestAnimationFrame(scrollFrame)}addEventListener('scroll',onScroll,{passive:true});addEventListener('resize',onScroll);scrollFrame();
-const sync=window.syncWater=()=>{$('status').textContent=S.paused?'На паузе':S.mode==='lite'?'Лёгкий режим':S.mode==='gl'?'Живая вода':'Готовим воду…';$('pause').textContent=S.paused?'Продолжить':'Пауза';$('pause').setAttribute('aria-pressed',String(S.paused));};sync();
-$('clean').onclick=()=>{pure=!pure;document.body.classList.toggle('pure',pure);$('clean').textContent=pure?'Вернуть слои':'Только вода';$('clean').setAttribute('aria-pressed',String(pure));};$('pause').onclick=()=>{S.paused=!S.paused;sync()};$('drop').onclick=()=>{S.paused=false;sync();window.makeWaterDrop?.(innerWidth*.65,innerHeight*.63)};
-function lite(){if(S.mode==='lite')return;S.mode='lite';delete root.dataset.water;$('c').hidden=true;const c=$('lite');c.hidden=false;sync();const g=c.getContext('2d',{alpha:true});if(!g)return;let w,h,last=0,phase=0,rings=[],poster=new Image();poster.src='water-still.jpg';function size(){w=c.width=Math.min(680,Math.round(innerWidth*.9));h=c.height=Math.round(w*innerHeight/innerWidth);last=0}size();addEventListener('resize',size);window.makeWaterDrop=(x,y)=>{if(S.paused)return;rings.push({x:x/innerWidth,y:y/innerHeight,t:phase});if(rings.length>10)rings.shift();S.drops++};let move=0;c.addEventListener('pointerdown',e=>window.makeWaterDrop(e.clientX,e.clientY));c.addEventListener('pointermove',e=>{if(e.buttons&&performance.now()-move>110){move=performance.now();window.makeWaterDrop(e.clientX,e.clientY)}});function paint(now){requestAnimationFrame(paint);if(document.hidden||((S.paused||now-last<62)&&last))return;phase+=last?Math.min(.1,(now-last)/1000):0;last=now;g.clearRect(0,0,w,h);if(poster.naturalWidth){let z=Math.max(w/poster.width,h/poster.height),sw=w/z,sh=h/z,left=(poster.width-sw)/2,top=(poster.height-sh)/2;for(let y=0;y<h;y+=5){let dx=1.5*Math.sin(y*.025+phase*.85)+.8*Math.sin(y*.054-phase*.7);g.drawImage(poster,left,top+y/z,sw,5/z,dx-2,y,w+4,5.3)}}rings=rings.filter(r=>phase-r.t<2.1);for(let r of rings){let t=phase-r.t;g.save();g.translate(r.x*w,r.y*h);g.scale(1,.58);for(let j=0;j<3;j++){g.strokeStyle=`rgba(231,255,235,${Math.max(0,.52-t*.23-j*.07)})`;g.lineWidth=1.6;g.beginPath();g.arc(0,0,Math.max(1,t*w*.22-j*6),0,Math.PI*2);g.stroke()}g.restore()}S.frames++}requestAnimationFrame(paint)}window.waterLite=lite;$('c').addEventListener('webglcontextlost',e=>{e.preventDefault();lite()});})();
+(() => {
+  const $ = id => document.getElementById(id), root = document.documentElement;
+  const film=$('waterFilm'), surface=$('touch-water'), canvas=$('c'), meter=$('meter');
+  const opts=new URLSearchParams(location.search);
+  const slowStart=matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
+  const S=window.waterState={mode:'loading',frames:0,stalls:0,drops:0,paused:slowStart};
+  const cssScroll=CSS.supports('animation-timeline','scroll(root block)');
+  let raf=0,range=1,lastValue=-1,pure=false,filmRoute=false,mediaFailed=false,measuring=false;
+  function updateScroll(){raf=0;const n=Math.max(0,Math.min(1,scrollY/range)),v=Math.round(n*100);
+    if(!cssScroll){const u=n*n*(3-2*n);$('assembly').style.setProperty('--open',1-u);$('assembly').style.setProperty('--tilt',1-u);for(const pane of document.querySelectorAll('.light,.floor'))pane.style.opacity=Math.max(0,Math.min(1,(1-n)*8));}
+    if(v===lastValue)return;$('progress').value=v;if((v>96)!==(lastValue>96))$('instruction').textContent=v>96?'Листай вверх, чтобы раскрыть слои':'Листай вниз, чтобы собрать слои';lastValue=v;}
+  const schedule=()=>{if(!raf)raf=requestAnimationFrame(updateScroll)};
+  function resize(){range=Math.max(1,root.scrollHeight-innerHeight);schedule()}
+  addEventListener('scroll',schedule,{passive:true});addEventListener('resize',resize);resize();
+  const sync=window.syncWater=()=>{const text=S.paused?'На паузе':S.mode==='film'?'Вода':S.mode==='gl'?'Живая вода':S.mode==='still'?'Вода · неподвижный фон':'Готовим воду…';$('status').textContent=text+' · FPS';$('pause').textContent=S.paused?'Продолжить':'Пауза';$('pause').setAttribute('aria-pressed',String(S.paused));};
+  function makeRing(x,y){if(S.paused)return;while(surface.children.length>=5)surface.firstElementChild.remove();const ring=document.createElement('i');ring.className='wavelet';ring.style.left=x+'px';ring.style.top=y+'px';surface.append(ring);S.drops++;ring.addEventListener('animationend',()=>ring.remove(),{once:true});}
+  function playback(){if(!filmRoute)return;if(document.hidden || S.paused || mediaFailed){film.pause();return;}if(!film.hasAttribute('src'))film.src='./water-loop.mp4?v=glass3';film.play().catch(e=>{if(e.name==='NotAllowedError'){S.paused=true;sync();}});}
+  function startFilm(){if(filmRoute)return;filmRoute=true;canvas.hidden=true;delete root.dataset.water;S.mode='still';window.makeWaterDrop=makeRing;sync();playback();}
+  window.waterLite=startFilm;
+  film.addEventListener('playing',()=>{root.dataset.water='film';S.mode='film';sync();});
+  film.addEventListener('error',()=>{mediaFailed=true;delete root.dataset.water;S.mode='still';sync();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();startFilm();});
+  document.addEventListener('visibilitychange',playback);
+  let touch=null,stir=0;
+  surface.addEventListener('pointerdown',e=>{if(!e.isPrimary || e.button!==0)return;touch=[e.clientX,e.clientY];if(pure){makeRing(...touch);stir=performance.now();}},{passive:true});
+  surface.addEventListener('pointermove',e=>{if(!pure || !touch || !e.buttons || !e.isPrimary || performance.now()-stir<140)return;stir=performance.now();makeRing(e.clientX,e.clientY);},{passive:true});
+  surface.addEventListener('pointerup',e=>{if(!pure && touch && Math.hypot(e.clientX-touch[0],e.clientY-touch[1])<12)makeRing(e.clientX,e.clientY);touch=null;},{passive:true});surface.addEventListener('pointercancel',()=>{touch=null},{passive:true});
+  $('clean').onclick=()=>{pure=!pure;document.body.classList.toggle('pure',pure);$('clean').textContent=pure?'Вернуть слои':'Только вода';$('clean').setAttribute('aria-pressed',String(pure));};
+  $('pause').onclick=()=>{S.paused=!S.paused;if(S.paused)surface.replaceChildren();sync();playback();};
+  $('drop').onclick=()=>{S.paused=false;sync();playback();window.makeWaterDrop?.(innerWidth*.65,innerHeight*.63);};
+  // User-triggered only. Sample display callbacks separately from presented video frames.
+  $('status').onclick=()=>{if(measuring)return;if(!meter.hidden){meter.hidden=true;return;}measuring=true;meter.hidden=false;meter.textContent='Листай 4 секунды…';let first=null,prev=null,count=0,intervals=[],initial=null;
+    function presented(){const q=film.getVideoPlaybackQuality?.();return q?q.totalVideoFrames-q.droppedVideoFrames:null;}
+    function sample(t){if(document.hidden){measuring=false;meter.hidden=true;return;}if(first===null){first=t;initial=presented();}else{count++;intervals.push(t-prev);}prev=t;
+      if(t-first<4000){requestAnimationFrame(sample);return;}const dt=(t-first)/1000,p=presented(),fps=Math.round(count/dt),water=S.mode==='film'&&!S.paused&&p!==null&&initial!==null?` · вода ${Math.round((p-initial)/dt)}`:'';intervals.sort((a,b)=>a-b);const p95=Math.round(intervals[Math.floor(intervals.length*.95)]);meter.textContent=`Экран ${fps} FPS${water} · 95% кадров ≤ ${p95} мс`;measuring=false;}
+    requestAnimationFrame(sample);};
+  sync();if(!opts.has('gl') || opts.has('lite') || opts.has('film') || slowStart){startFilm();}else{canvas.hidden=false;const s=document.createElement('script');s.src='./water.js?v=glass3';s.onerror=startFilm;document.body.append(s);}
+})();
